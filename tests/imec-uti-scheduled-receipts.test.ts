@@ -33,6 +33,18 @@ describe('recebimentos posteriores e previstos — PostgreSQL isolado',()=>{
    await f.db.query('select public.add_uti_payment($1,$2::timestamptz,$3,$4,$5,$6)',[id,actual(),800,'PIX',null,'actual-late-receipt']);
    assert.deepEqual(await financial(),{status:'finalized',billed:800,received:800});
  });
+ it('recebimento confirmado acima do saldo preserva o valor integral e o crédito',async()=>{
+   const params=[id,actual(),1100,'PIX','Recebimento confirmado','actual-receipt-with-credit'];
+   await f.asUser('commercial');
+   for(let i=0;i<2;i++){
+     const result=await f.db.query('select public.add_uti_payment($1,$2::timestamptz,$3,$4,$5,$6) as status',params);
+     assert.equal(result.rows[0].status,'discharge_pending');
+   }
+   assert.deepEqual(await financial(),{status:'discharge_pending',billed:800,received:1100});
+   const preview=(await f.db.query('select public.preview_uti_settlement($1,$2::timestamptz) as s',[id,'2026-10-03T12:00:00-03:00'])).rows[0].s;
+   assert.equal(preview.balance,-300);
+   assert.equal(preview.payments.length,1);
+ });
  it('previsão futura não cria pagamento, não reduz saldo e não finaliza',async()=>{
    await schedule();assert.deepEqual(await financial(),{status:'discharge_pending',billed:800,received:0});
    assert.equal((await f.db.query('select count(*)::int as n from public.payments where admission_id=$1',[id])).rows[0].n,0);

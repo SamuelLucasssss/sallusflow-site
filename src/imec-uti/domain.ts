@@ -7,7 +7,7 @@ export const HOTEL_SUITE = 500;
 export type AdmissionEstimateInput = { value: number; half: boolean };
 
 export type BalanceMeta =
-  | { label: 'Crédito a devolver'; amount: number; kind: 'credit' }
+  | { label: 'Crédito a devolver' | 'Crédito em conta'; amount: number; kind: 'credit' }
   | { label: 'Saldo a receber'; amount: number; kind: 'debt' }
   | { label: 'Saldo'; amount: 0; kind: 'paid' };
 
@@ -113,9 +113,9 @@ export function roleLabel(role: string | null | undefined): string {
   return role === 'admin' ? 'Administrador' : role === 'commercial' ? 'Comercial' : 'Operacional';
 }
 
-export function balanceMeta(value: unknown): BalanceMeta {
+export function balanceMeta(value: unknown, inProgress = false): BalanceMeta {
   const n = Number(value || 0);
-  if (n < -0.009) return { label: 'Crédito a devolver', amount: -n, kind: 'credit' };
+  if (n < -0.009) return { label: inProgress ? 'Crédito em conta' : 'Crédito a devolver', amount: -n, kind: 'credit' };
   if (n > 0.009) return { label: 'Saldo a receber', amount: n, kind: 'debt' };
   return { label: 'Saldo', amount: 0, kind: 'paid' };
 }
