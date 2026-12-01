@@ -47,25 +47,40 @@ describe('responsável particular — PostgreSQL isolado',()=>{
    await f.asUser('anon');await rejects(()=>save('roberto',undefined,v),/permission denied/);
    await f.asUser('admin');await rejects(()=>f.db.exec('truncate public.private_responsible_edits'),/permission denied/);await rejects(()=>f.db.exec('delete from public.private_responsible_edits'),/permission denied/);
  });
- it('repasse ocorre uma vez no mês da quitação, mesmo com pagamentos em meses diferentes',async()=>{
-   await pay('2026-10-02T15:00:00Z',3500,'private-fee-october-partial');await discharge();
-   assert.equal((await report('2026-10-01')).privateCommissionCents,0);
-   await pay('2026-11-01T15:00:00Z',1500,'private-fee-november-partial');assert.equal((await report()).privateCommissionCents,0);
-   await pay('2026-11-02T15:00:00Z',2000,'private-fee-november-settled');
-   const oct=await report('2026-10-01'),nov=await report();assert.equal(oct.privateCommissionCents,0);assert.equal(nov.privateCommissionCents,8000);assert.equal(nov.receiptCount,2);
-   assert.deepEqual(privateCommissionSummary(nov),[{name:'Samuel',count:1,cents:8000},{name:'Roberto',count:0,cents:0}]);
-   const qualifying=nov.movements!.find(m=>m.privateCommissionCents===8000)!;
-   const without=selectMonthlyReport(nov,nov.movements!.filter(m=>m.key!==qualifying.key).map(m=>m.key));assert.equal(without.privateCommissionCents,0);
-   const only=selectMonthlyReport(nov,[qualifying.key]);assert.equal(only.privateCommissionCents,8000);assert.equal(only.netCents,200000);
-   await save();const changed=await report();assert.equal(privateCommissionSummary(changed)[1].cents,8000);assert.notEqual(nov.sourceSnapshot,changed.sourceSnapshot);
+ it('primeiro pagamento parcial gera uma bonificação na sua competência, antes da alta',async()=>{
+   const october='2026-10-01';
+   assert.equal((await report(october)).privateCommissionCents,0);
+   await pay('2026-10-02T15:00:00Z',3500,'private-fee-october-first');
+   await pay('2026-10-03T15:00:00Z',500,'private-fee-october-second');
+   await pay('2026-11-01T15:00:00Z',1500,'private-fee-november-partial');
+   const oct=await report(october),nov=await report();
+   assert.equal(oct.privateCommissionCents,8000);
+   assert.equal(oct.rows[0].dischargeAt,null);
+   assert.equal(nov.privateCommissionCents,0);
+   assert.deepEqual(privateCommissionSummary(oct),[{name:'Samuel',count:1,cents:8000},{name:'Roberto',count:0,cents:0}]);
+   const first=oct.movements!.find(m=>m.privateCommissionCents===8000)!;
+   const without=selectMonthlyReport(oct,oct.movements!.filter(m=>m.key!==first.key).map(m=>m.key));
+   assert.equal(without.privateCommissionCents,0);
+   const only=selectMonthlyReport(oct,[first.key]);
+   assert.equal(only.privateCommissionCents,8000);
+   assert.equal(only.netCents,350000);
+   await save();
+   const reassigned=await report(october);
+   assert.equal(privateCommissionSummary(reassigned)[1].cents,8000);
+   assert.notEqual(oct.sourceSnapshot,reassigned.sourceSnapshot);
  });
- it('recebimento antes da alta só habilita repasse com conta encerrada e quitada',async()=>{
-   await pay('2026-10-02T15:00:00Z',7000,'private-fee-prepaid-original');assert.equal((await report('2026-10-01')).privateCommissionCents,0);
-   await discharge();const r=await report('2026-10-01');assert.equal(r.privateCommissionCents,8000);
-   for(const doc of [Buffer.from(buildMonthlyReportPdf(r,true)).toString('latin1'),buildMonthlyReportPrintHtml(r,true),monthlyReportCsv(r,true)]){assert.match(doc,/Repasse particular por quitação/);assert.match(doc,/80,00/);assert.doesNotMatch(doc,/Aline/)}
-   assert.doesNotMatch(Buffer.from(buildMonthlyReportPdf(r)).toString('latin1'),/Repasse particular/);
+ it('PDF, impressão e CSV mostram a bonificação em contas ainda em internação',async()=>{
+   await pay('2026-10-02T15:00:00Z',1000,'private-fee-prepaid-original');
+   const r=await report('2026-10-01');
+   for(const doc of [Buffer.from(buildMonthlyReportPdf(r,true)).toString('latin1'),buildMonthlyReportPrintHtml(r,true),monthlyReportCsv(r,true)]){
+     assert.match(doc,/Bonificação particular/);
+     assert.match(doc,/80,00/);
+     assert.match(doc,/primeiro recebimento confirmado/);
+     assert.doesNotMatch(doc,/quitad|quitação|Aline/i);
+   }
+   assert.doesNotMatch(Buffer.from(buildMonthlyReportPdf(r)).toString('latin1'),/Bonificação particular/);
  });
- it('pagamento cancelado e saldo pendente não geram repasse',async()=>{
+ it('cancelar o único pagamento remove a bonificação da competência',async()=>{
    await pay('2026-10-02T15:00:00Z',7000,'private-fee-cancelled-original');await discharge();
    await f.db.query("select public.cancel_uti_payment((select id from public.payments where client_ref='private-fee-cancelled-original'),'Pagamento cancelado no teste')");
    assert.equal((await report('2026-10-01')).privateCommissionCents,0);
