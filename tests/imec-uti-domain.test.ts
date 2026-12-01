@@ -48,6 +48,7 @@ test('saldo distingue dívida, quitação e crédito ao paciente', () => {
   assert.deepEqual(balanceMeta(1250), { label: 'Saldo a receber', amount: 1250, kind: 'debt' });
   assert.deepEqual(balanceMeta(0), { label: 'Saldo', amount: 0, kind: 'paid' });
   assert.deepEqual(balanceMeta(-100), { label: 'Crédito a devolver', amount: 100, kind: 'credit' });
+  assert.deepEqual(balanceMeta(-100, true), { label: 'Crédito em haver', amount: 100, kind: 'credit' });
 });
 
 test('formatação de CPF e papéis permanece estável', () => {
