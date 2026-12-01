@@ -75,6 +75,8 @@ export async function isolatedDatabase({hardened=true}={}){
   if(transferRates)await db.exec(read(transferRates));
   const receiptCredit=fs.readdirSync("supabase/migrations").find(file=>file.endsWith("_allow_confirmed_receipt_credit.sql"));
   if(receiptCredit)await db.exec(read(receiptCredit));
+  const privateBonus=fs.readdirSync('supabase/migrations').find(file=>file.endsWith('_private_bonus_first_receipt.sql'));
+  if(privateBonus)await db.exec(read(privateBonus));
   for(const [role,id] of Object.entries(auditUsers)){
     await db.query('insert into auth.users(id,email) values($1,$2)',[id,`${role}@audit.invalid`]);
     await db.query('update public.profiles set display_name=$2,role=$3,active=$4 where id=$1',[id,`Synthetic ${role}`,role==='inactive'?'operator':role,role!=='inactive']);
